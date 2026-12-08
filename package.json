@@ -1,6 +1,6 @@
 {
   "name": "gcp-nrces-fhir",
-  "version": "12.0.30",
+  "version": "12.0.31",
   "description": "Google cloud healthcare api NRCES FHIR implimenataion",
   "main": "lib/index.js",
   "scripts": {
@@ -24,7 +24,8 @@
   },
   "homepage": "https://github.com/umeshramya/gcp-nrces-fhir#readme",
   "files": [
-    "lib/**/*"
+    "lib/**/*",
+    "fonts"
   ],
   "dependencies": {
     "@googleapis/healthcare": "^26.0.0",

@@ -1,16 +1,36 @@
 import htmlToPdfMake from "html-to-pdfmake";
 import pdfMake from "pdfmake/build/pdfmake";
-import vfsFonts from "pdfmake/build/vfs_fonts";
 import { JSDOM } from "jsdom";
+import * as fs from "fs";
+import * as path from "path";
 
-pdfMake.vfs = vfsFonts;
-pdfMake.fonts = {
+// pdfmake is a process-global singleton and other libs (e.g. js-ts-report) mutate its
+// fonts/vfs at runtime. Pass an explicit, self-consistent real-bold font set to every
+// createPdf call so bundle PDFs never depend on that shared state.
+const FONT_FILES = [
+  "Roboto-Regular.ttf",
+  "Roboto-Bold.ttf",
+  "Roboto-Italic.ttf",
+  "Roboto-BoldItalic.ttf",
+];
+const PDF_FONTS = {
   Roboto: {
     normal: "Roboto-Regular.ttf",
-    bold: "Roboto-Medium.ttf",
+    bold: "Roboto-Bold.ttf",
     italics: "Roboto-Italic.ttf",
-    bolditalics: "Roboto-Italic.ttf",
+    bolditalics: "Roboto-BoldItalic.ttf",
   },
+};
+let cachedVfs: Record<string, string> | null = null;
+const fontVfs = (): Record<string, string> => {
+  if (cachedVfs) return cachedVfs;
+  const dir = path.join(__dirname, "..", "..", "fonts"); // lib/classess -> package root
+  const loaded: Record<string, string> = {};
+  for (const f of FONT_FILES) {
+    loaded[f] = fs.readFileSync(path.join(dir, f)).toString("base64");
+  }
+  cachedVfs = loaded;
+  return loaded;
 };
 
 interface PdfData {
@@ -127,7 +147,7 @@ export default function createPdf(
       docDefinition.footer = data.footer;
     }
 
-    const pdfDoc = pdfMake.createPdf(docDefinition);
+    const pdfDoc = (pdfMake as any).createPdf(docDefinition, undefined, PDF_FONTS, fontVfs());
     pdfDoc.getBase64((cb: string) => {
       if (data.base64) {
         resolve(cb);
