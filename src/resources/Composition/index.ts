@@ -788,16 +788,51 @@ export class Composition extends ResourceMain implements ResourceMaster {
     if (index >= mediaId.length) {
       return;
     }
-    const resource = (
-      await new GcpFhirCRUD().getFhirResource(mediaId[index], "Media")
-    ).data;
-    content.push(
-      `data:image/jpeg;base64,${
-        new Media().convertFhirToObject(resource).base64Data
-      }`
-    );
+    const resource = (await this.mediaRead(mediaId[index])).data;
+    const media = new Media().convertFhirToObject(resource);
+    const raw = (media.base64Data || "").trim();
+    // a Media slot can hold non-image bytes (legacy PDFs stored as image/jpeg).
+    // pdfmake/pdfkit only decode JPEG/PNG; label from the real magic, drop the rest
+    // instead of pushing bytes that make pdfkit throw "Unknown image format".
+    const b64 = raw.includes(",") ? raw.slice(raw.indexOf(",") + 1) : raw;
+    const dataUrl =
+      b64.startsWith("/9j/")
+        ? `data:image/jpeg;base64,${b64}`
+        : b64.startsWith("iVBORw0KGgo")
+        ? `data:image/png;base64,${b64}`
+        : null;
+
+    if (dataUrl) {
+      content.push(dataUrl);
+    } else {
+      const kind = b64.startsWith("JVBERi0")
+        ? "PDF"
+        : "non-image/unsupported";
+      console.warn(
+        `[gcp-nrces-fhir] Media ${mediaId[index]} content is ${kind}, not an embeddable image — skipped`
+      );
+    }
+
     index = index + 1;
     await this.getMediaComposition(index, mediaId, content);
+  };
+
+  private mediaRead = async (id: string): Promise<any> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`Media ${id} FHIR read timeout 15000ms`)),
+        15000
+      );
+    });
+    try {
+      return await Promise.race([
+        new GcpFhirCRUD().getFhirResource(id, "Media"),
+        timeout,
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   };
 
   /**

@@ -84,12 +84,31 @@ export class HealthDocumentBundle extends BundelMain implements ResourceMaster {
     const reference = this.getFromMultResource({
       reference: sectionEntry.reference,
     });
-    const documentReference = await new GcpFhirCrud(
-      this.gcpCredetials,
-      this.gcpPath
-    )
-      .getFhirResource(reference.id, "DocumentReference")
-      .then((res) => res.data);
+    // bound the read so a stalled store lookup rejects here instead of burning
+    // the caller's whole bundle timeout with no diagnostic.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `DocumentReference ${reference.id} FHIR read timeout 15000ms`
+            )
+          ),
+        15000
+      );
+    });
+    let documentReference: any;
+    try {
+      documentReference = await Promise.race([
+        new GcpFhirCrud(this.gcpCredetials, this.gcpPath)
+          .getFhirResource(reference.id, "DocumentReference")
+          .then((res) => res.data),
+        timeout,
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
 
     const attachment = documentReference?.content?.[0]?.attachment;
     if (attachment?.contentType !== "application/pdf") {
